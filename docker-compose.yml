@@ -1,54 +1,35 @@
-# Lab 3 / Task 3 - Centralised logging with the ELK stack
-# App container -> (GELF log driver) -> Logstash -> Elasticsearch -> Kibana
-# Needs ~4 GB free RAM. Before starting run:
-#   sudo sysctl -w vm.max_map_count=262144
+# Lab 3 / Task 5 - Monitoring with Prometheus + Grafana
+# Run from this folder:  docker compose up -d --build
 services:
-  elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.2
-    container_name: lab3-es
-    environment:
-      discovery.type: single-node
-      xpack.security.enabled: "false"
-      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
-    ports: ["9200:9200"]
-    volumes: [es-data:/usr/share/elasticsearch/data]
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
-      interval: 10s
-      retries: 20
-
-  logstash:
-    image: docker.elastic.co/logstash/logstash:8.15.2
-    container_name: lab3-logstash
-    environment:
-      LS_JAVA_OPTS: "-Xms256m -Xmx256m"
-    volumes:
-      - ./logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
-    ports: ["12201:12201/udp"]
-    depends_on:
-      elasticsearch: { condition: service_healthy }
-
-  kibana:
-    image: docker.elastic.co/kibana/kibana:8.15.2
-    container_name: lab3-kibana
-    environment:
-      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
-    ports: ["5601:5601"]
-    depends_on:
-      elasticsearch: { condition: service_healthy }
-
   app:
     build: ../app
-    container_name: lab3-log-app
-    ports: ["5002:5000"]
+    container_name: lab3-mon-app
+    ports: ["5000:5000"]
     environment:
+      FEATURE_NEW_UI: "true"
       FEATURE_DISCOUNT: "true"
-    logging:
-      driver: gelf
-      options:
-        gelf-address: "udp://localhost:12201"
-        tag: lab3-app
-    depends_on: [logstash]
 
-volumes:
-  es-data:
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: lab3-node-exporter
+    ports: ["9100:9100"]
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: lab3-prometheus
+    ports: ["9090:9090"]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+    depends_on: [app, node-exporter]
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: lab3-grafana
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
+    depends_on: [prometheus]
